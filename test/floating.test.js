@@ -37,8 +37,9 @@ function installDOM() {
       resizeObservers.push(this);
     }
 
-    observe(element) {
+    observe(element, options) {
       resizeObserveCalls += 1;
+      this.box = options?.box;
       this.elements.add(element);
       resizeObserved.add(element);
     }
@@ -126,7 +127,7 @@ afterEach(() => {
   document.documentElement.dir = "";
   document.body.style.margin = "";
   window.getComputedStyle = nativeGetComputedStyle;
-  delete document.documentElement.getBoundingClientRect;
+  delete document.documentElement.offsetWidth;
   resizeObserved.clear();
   resizeObservers.length = 0;
   delete window.visualViewport;
@@ -221,6 +222,24 @@ test("reposition does not flip an element that fits exactly", async () => {
   reposition(ref, float, { placement: "bottom-start", shiftPadding: 0 });
   assert.equal(float.dataset.placement, "bottom-start");
   assert.equal(float.style.top, "520px");
+});
+
+test("reposition ignores floating-point noise but not a fractional overflow", async () => {
+  const { reposition } = await api();
+  setViewport(1024, 768);
+  document.body.innerHTML = '<button id="ref"></button><div id="float"></div>';
+  const ref = document.getElementById("ref");
+  const float = document.getElementById("float");
+  mockRect(float, { x: 0, y: 0, width: 120, height: 248 });
+
+  // Magnitude measured in Chrome for a reference under `transform: scale()`.
+  mockRect(ref, { x: 100, y: 500.00004, width: 60, height: 20 });
+  reposition(ref, float, { placement: "bottom-start", shiftPadding: 0 });
+  assert.equal(float.dataset.placement, "bottom-start");
+
+  mockRect(ref, { x: 100, y: 500.125, width: 60, height: 20 });
+  reposition(ref, float, { placement: "bottom-start", shiftPadding: 0 });
+  assert.equal(float.dataset.placement, "top-start");
 });
 
 test("reposition flips horizontally from right to left on overflow", async () => {
@@ -810,7 +829,10 @@ test("autoUpdate tracks visual viewport scroll and resize", async () => {
 function reserveScrollbarGutter(width, scrollbarGutter) {
   // The root clientWidth reports the viewport; the <html> border box also loses
   // the reserved gutter, so their difference isolates it.
-  document.documentElement.getBoundingClientRect = () => ({ width, height: 768 });
+  Object.defineProperty(document.documentElement, "offsetWidth", {
+    configurable: true,
+    value: width,
+  });
   window.getComputedStyle = (element) =>
     element === document.documentElement ? { scrollbarGutter } : nativeGetComputedStyle(element);
 }
@@ -1057,6 +1079,34 @@ test("autoUpdate ignores the initial ResizeObserver delivery and keeps observing
   assert.equal(resizeObserveCalls, observeCalls);
   assert.equal(resizeObserved.has(ref), true);
   assert.equal(resizeObserved.has(float), true);
+  stop();
+});
+
+test("autoUpdate reports a resize that the initial delivery would hide", async () => {
+  const { autoUpdate } = await api();
+  for (const resized of ["ref", "float"]) {
+    document.body.innerHTML = '<button id="ref"></button><div id="float"></div>';
+    const ref = document.getElementById("ref");
+    const float = document.getElementById("float");
+    mockRect(ref, { x: 100, y: 100, width: 60, height: 20 });
+    mockRect(float, { x: 0, y: 0, width: 120, height: 80 });
+    const calls = [];
+    const stop = autoUpdate(ref, float, (detail) => calls.push(detail.type));
+
+    // The size changes after the subscription, before anything was delivered.
+    mockRect(document.getElementById(resized), { x: 100, y: 100, width: 60, height: 50 });
+    resizeCallback([{ target: ref }, { target: float }], resizeObserver);
+    await nextFrame();
+    assert.deepEqual(calls, ["element-resize"]);
+    stop();
+  }
+});
+
+test("autoUpdate observes the border box", async () => {
+  const { autoUpdate } = await api();
+  document.body.innerHTML = '<div id="float"></div>';
+  const stop = autoUpdate(null, document.getElementById("float"), () => {});
+  assert.equal(resizeObserver.box, "border-box");
   stop();
 });
 

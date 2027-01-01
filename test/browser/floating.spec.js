@@ -1,82 +1,28 @@
 /*
- * Real-browser checks, run in headless Chrome through `Bun.WebView`.
+ * Real-browser checks, run in Chromium, Firefox and WebKit through Playwright.
  *
  * The happy-dom suite proves the arithmetic against synthetic rects. These
  * cases prove what only a real engine can answer: the top layer and the popover
  * UA styles, `--available-height` actually constraining a box, layout size
- * versus a painted transform, computed `direction`, and tracking a real scroll. They are
- * skipped when no Chrome is available.
+ * versus a painted transform, computed `direction`, size observation, the
+ * scrollbar gutter, and tracking a real scroll.
  */
 
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { expect, test } from "@playwright/test";
 
 const VIEWPORT = { width: 900, height: 700 };
 
-async function openChrome() {
-  let candidate;
-  let timer;
-  try {
-    candidate = new Bun.WebView({ backend: "chrome", ...VIEWPORT });
-    // Construction alone does not prove that Chrome can start and respond.
-    await Promise.race([
-      candidate.navigate("about:blank"),
-      new Promise((_, reject) => {
-        timer = setTimeout(() => reject(new Error("Chrome startup timed out")), 20000);
-      }),
-    ]);
-    return candidate;
-  } catch (error) {
-    candidate?.close();
-    console.warn("Skipping browser tests: Chrome is unavailable.", error);
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
-}
+let page;
 
-const view = await openChrome();
-const browserTest = view ? test : test.skip;
-
-let server;
-
-beforeAll(async () => {
-  if (!view) return;
-
-  server = Bun.serve({
-    port: 0,
-    fetch(request) {
-      const { pathname } = new URL(request.url);
-      const path = pathname === "/" ? "/test/fixtures/browser.html" : pathname;
-      const file = Bun.file(`.${path}`);
-      return file.size > 0 ? new Response(file) : new Response("not found", { status: 404 });
-    },
-  });
-
-  await view.navigate(`http://localhost:${server.port}/`);
-  /* Device metrics pin the layout viewport: headless Chrome clamps the window
-   * size to a platform minimum, which would silently move every expectation. */
-  await view.cdp("Emulation.setDeviceMetricsOverride", {
-    ...VIEWPORT,
-    deviceScaleFactor: 1,
-    mobile: false,
-  });
-  await view.evaluate(`(async () => {
-    for (let i = 0; i < 100 && !window.floating; i += 1) {
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    }
-    if (!window.floating) throw new Error("fixture module never loaded");
-  })()`);
-}, 20000);
-
-afterAll(() => {
-  view?.close();
-  server?.stop(true);
+test.beforeEach(async ({ page: testPage }) => {
+  page = testPage;
+  await page.goto("/test/fixtures/browser.html");
 });
 
 /* Runs `body` as an async function body inside the page and returns its value.
- * Every case starts from an empty document at scroll origin. */
+ * Every case starts from a fresh page. */
 function run(body) {
-  return view.evaluate(`(async () => {
+  return page.evaluate(`(async () => {
     const { reposition, repositionAt, autoUpdate } = window.floating;
     const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
     const frame = () =>
@@ -87,20 +33,15 @@ function run(body) {
       parent.append(node);
       return node;
     };
-    document.body.replaceChildren();
-    document.body.style.height = "";
-    window.scrollTo(0, 0);
-    // Drain viewport events from device emulation and the previous case before
-    // a new subscription can mistake them for changes to its own fixture.
+    // Drain the viewport events of the page load before a new subscription can
+    // mistake them for changes to its own fixture.
     await frame();
     ${body}
   })()`);
 }
 
-browserTest(
-  "a native popover is positioned by the written coordinates",
-  async () => {
-    const result = await run(`
+test("a native popover is positioned by the written coordinates", async () => {
+  const result = await run(`
       const anchor = el("button", "position:absolute; left:120px; top:180px; width:140px; height:34px; margin:0");
       const panel = document.createElement("div");
       panel.setAttribute("popover", "");
@@ -124,20 +65,16 @@ browserTest(
       };
     `);
 
-    expect(result.ok).toBe(true);
-    expect(result.open).toBe(true);
-    expect(result.placement).toBe("bottom-start");
-    expect(result.left).toBeCloseTo(0, 1);
-    expect(result.gap).toBeCloseTo(6, 1);
-    expect(result.width).toBeCloseTo(220, 1);
-  },
-  20000,
-);
+  expect(result.ok).toBe(true);
+  expect(result.open).toBe(true);
+  expect(result.placement).toBe("bottom-start");
+  expect(result.left).toBeCloseTo(0, 1);
+  expect(result.gap).toBeCloseTo(6, 1);
+  expect(result.width).toBeCloseTo(220, 1);
+});
 
-browserTest(
-  "an unstyled popover is centered by the UA and needs the demo reset",
-  async () => {
-    const result = await run(`
+test("an unstyled popover is centered by the UA and needs the demo reset", async () => {
+  const result = await run(`
       const anchor = el("button", "position:absolute; left:120px; top:180px; width:140px; height:34px; margin:0");
       const panel = document.createElement("div");
       panel.setAttribute("popover", "");
@@ -153,18 +90,14 @@ browserTest(
       return { ...styles, gap };
     `);
 
-    // Documents why the reset exists: `inset` and `margin` outrank left/top.
-    expect(result.inset).not.toBe("auto");
-    expect(result.margin).not.toBe("0px");
-    expect(Math.abs(result.gap - 6)).toBeGreaterThan(1);
-  },
-  20000,
-);
+  // Documents why the reset exists: `inset` and `margin` outrank left/top.
+  expect(result.inset).not.toBe("auto");
+  expect(result.margin).not.toBe("0px");
+  expect(Math.abs(result.gap - 6)).toBeGreaterThan(1);
+});
 
-browserTest(
-  "--available-height constrains a real box once the CSS has applied",
-  async () => {
-    const result = await run(`
+test("--available-height constrains a real box once the CSS has applied", async () => {
+  const result = await run(`
       // Only 188px of room above, so the available height outranks the 20rem cap.
       const anchor = el("button", "position:absolute; left:60px; top:200px; width:140px; height:32px; margin:0");
       const panel = el(
@@ -196,20 +129,16 @@ browserTest(
       };
     `);
 
-    expect(result.constrained).toBeCloseTo(result.available, 0);
-    expect(result.height).toBeCloseTo(result.available, 0);
-    expect(result.scrollable).toBe(true);
-    expect(result.top).toBeGreaterThanOrEqual(0);
-    expect(result.bottom).toBeLessThanOrEqual(VIEWPORT.height);
-    expect(result.gap).toBeCloseTo(8, 1);
-  },
-  20000,
-);
+  expect(result.constrained).toBeCloseTo(result.available, 0);
+  expect(result.height).toBeCloseTo(result.available, 0);
+  expect(result.scrollable).toBe(true);
+  expect(result.top).toBeGreaterThanOrEqual(0);
+  expect(result.bottom).toBeLessThanOrEqual(VIEWPORT.height);
+  expect(result.gap).toBeCloseTo(8, 1);
+});
 
-browserTest(
-  "the documented flow settles a CSS-constrained surface on its own",
-  async () => {
-    const result = await run(`
+test("the documented flow settles a CSS-constrained surface on its own", async () => {
+  const result = await run(`
       const anchor = el("button", "position:absolute; left:60px; top:200px; width:140px; height:32px; margin:0");
       const panel = el(
         "div",
@@ -237,20 +166,16 @@ browserTest(
       return { gap: a.top - p.bottom, top: p.top, height: p.height, updates };
     `);
 
-    // The surface is already correct before the tracker ever fires: the initial
-    // ResizeObserver delivery is not a change, and there is none to catch up on.
-    expect(result.gap).toBeCloseTo(8, 1);
-    expect(result.top).toBeCloseTo(4, 1);
-    expect(result.height).toBeCloseTo(188, 1);
-    expect(result.updates).toEqual([]);
-  },
-  20000,
-);
+  // The surface is already correct before the tracker ever fires: the initial
+  // ResizeObserver delivery is not a change, and there is none to catch up on.
+  expect(result.gap).toBeCloseTo(8, 1);
+  expect(result.top).toBeCloseTo(4, 1);
+  expect(result.height).toBeCloseTo(188, 1);
+  expect(result.updates).toEqual([]);
+});
 
-browserTest(
-  "a transformed floating element is positioned by its layout box",
-  async () => {
-    const result = await run(`
+test("a transformed floating element is positioned by its layout box", async () => {
+  const result = await run(`
       const anchor = el("button", "position:absolute; left:200px; top:200px; width:100px; height:30px; margin:0");
       const plain = el("div", "position:fixed; inset:auto; margin:0; width:200px; height:80px");
       const scaled = el("div", "position:fixed; inset:auto; margin:0; width:200px; height:80px; transform:scale(.5)");
@@ -265,16 +190,12 @@ browserTest(
       };
     `);
 
-    expect(result.scaled).toEqual(result.plain);
-    expect(result.painted).toBeCloseTo(100, 1);
-  },
-  20000,
-);
+  expect(result.scaled).toEqual(result.plain);
+  expect(result.painted).toBeCloseTo(100, 1);
+});
 
-browserTest(
-  "start alignment follows a real :dir(rtl) subtree",
-  async () => {
-    const result = await run(`
+test("start alignment follows a real :dir(rtl) subtree", async () => {
+  const result = await run(`
       const wrapper = el("div", "position:absolute; left:300px; top:120px");
       wrapper.dir = "rtl";
       const anchor = el("button", "display:block; width:100px; height:30px; margin:0", wrapper);
@@ -290,18 +211,14 @@ browserTest(
       };
     `);
 
-    expect(result.supported).toBe(true);
-    expect(result.matches).toBe(true);
-    // `start` is the right edge in RTL, so both right edges line up.
-    expect(result.rightDelta).toBeCloseTo(0, 1);
-  },
-  20000,
-);
+  expect(result.supported).toBe(true);
+  expect(result.matches).toBe(true);
+  // `start` is the right edge in RTL, so both right edges line up.
+  expect(result.rightDelta).toBeCloseTo(0, 1);
+});
 
-browserTest(
-  "start alignment follows CSS direction, not only :dir(rtl)",
-  async () => {
-    const result = await run(`
+test("start alignment follows CSS direction, not only :dir(rtl)", async () => {
+  const result = await run(`
       const wrapper = el("div", "position:absolute; left:300px; top:120px; direction:rtl");
       const anchor = el("button", "display:block; width:100px; height:30px; margin:0", wrapper);
       const panel = el("div", "position:fixed; inset:auto; margin:0; width:200px; height:60px");
@@ -316,18 +233,14 @@ browserTest(
       };
     `);
 
-    expect(result.direction).toBe("rtl");
-    // No dir attribute: :dir(rtl) stays false, yet `start` must still be the right edge.
-    expect(result.matches).toBe(false);
-    expect(result.rightDelta).toBeCloseTo(0, 1);
-  },
-  20000,
-);
+  expect(result.direction).toBe("rtl");
+  // No dir attribute: :dir(rtl) stays false, yet `start` must still be the right edge.
+  expect(result.matches).toBe(false);
+  expect(result.rightDelta).toBeCloseTo(0, 1);
+});
 
-browserTest(
-  "the preferred side flips against the real viewport",
-  async () => {
-    const result = await run(`
+test("the preferred side flips against the real viewport", async () => {
+  const result = await run(`
       const top = innerHeight - 60;
       const anchor = el("button", "position:absolute; left:120px; top:" + top + "px; width:140px; height:32px; margin:0");
       const panel = el("div", "position:fixed; inset:auto; margin:0; width:200px; height:200px");
@@ -338,17 +251,13 @@ browserTest(
       return { placement: panel.dataset.placement, gap: a.top - p.bottom, top: p.top };
     `);
 
-    expect(result.placement).toBe("top-start");
-    expect(result.gap).toBeCloseTo(6, 1);
-    expect(result.top).toBeGreaterThanOrEqual(0);
-  },
-  20000,
-);
+  expect(result.placement).toBe("top-start");
+  expect(result.gap).toBeCloseTo(6, 1);
+  expect(result.top).toBeGreaterThanOrEqual(0);
+});
 
-browserTest(
-  "autoUpdate keeps the element glued through a real scroll and resize",
-  async () => {
-    const result = await run(`
+test("autoUpdate keeps the element glued through a real scroll and resize", async () => {
+  const result = await run(`
       document.body.style.height = "3000px";
       const anchor = el("button", "position:absolute; left:120px; top:900px; width:140px; height:32px; margin:0");
       const panel = el("div", "position:fixed; inset:auto; margin:0; width:200px; height:80px");
@@ -380,18 +289,14 @@ browserTest(
       return { scrolledGap, resizedGap, tracked, afterStop: updates - tracked };
     `);
 
-    expect(result.tracked).toBeGreaterThan(0);
-    expect(result.scrolledGap).toBeCloseTo(6, 1);
-    expect(result.resizedGap).toBeCloseTo(6, 1);
-    expect(result.afterStop).toBe(0);
-  },
-  20000,
-);
+  expect(result.tracked).toBeGreaterThan(0);
+  expect(result.scrolledGap).toBeCloseTo(6, 1);
+  expect(result.resizedGap).toBeCloseTo(6, 1);
+  expect(result.afterStop).toBe(0);
+});
 
-browserTest(
-  "document coordinates position an absolute top-layer popover against the page",
-  async () => {
-    const result = await run(`
+test("document coordinates position an absolute top-layer popover against the page", async () => {
+  const result = await run(`
       document.body.style.height = "3000px";
       // A positioned ancestor that would capture an ordinary absolute box, to
       // prove the top layer resolves against the initial containing block.
@@ -446,19 +351,93 @@ browserTest(
       return { before, after, unchanged, captured, hostOrigin, scrolled: window.scrollY };
     `);
 
-    expect(result.scrolled).toBe(900);
-    expect(result.before.left).toBeCloseTo(0, 1);
-    expect(result.before.gap).toBeCloseTo(6, 1);
-    // Nothing repositioned it, yet it stayed glued: that is the whole point.
-    expect(result.unchanged).toBe(true);
-    expect(result.after.left).toBeCloseTo(0, 1);
-    expect(result.after.gap).toBeCloseTo(6, 1);
-    // The same coordinates outside the top layer are captured by `host`, which
-    // is what the popover escapes.
-    expect(result.hostOrigin.x).toBeGreaterThan(0);
-    expect(result.hostOrigin.y).toBeGreaterThan(0);
-    expect(result.captured.x).toBeCloseTo(result.hostOrigin.x, 1);
-    expect(result.captured.y).toBeCloseTo(result.hostOrigin.y, 1);
-  },
-  20000,
-);
+  expect(result.scrolled).toBe(900);
+  expect(result.before.left).toBeCloseTo(0, 1);
+  expect(result.before.gap).toBeCloseTo(6, 1);
+  // Nothing repositioned it, yet it stayed glued: that is the whole point.
+  expect(result.unchanged).toBe(true);
+  expect(result.after.left).toBeCloseTo(0, 1);
+  expect(result.after.gap).toBeCloseTo(6, 1);
+  // The same coordinates outside the top layer are captured by `host`, which
+  // is what the popover escapes.
+  expect(result.hostOrigin.x).toBeGreaterThan(0);
+  expect(result.hostOrigin.y).toBeGreaterThan(0);
+  expect(result.captured.x).toBeCloseTo(result.hostOrigin.x, 1);
+  expect(result.captured.y).toBeCloseTo(result.hostOrigin.y, 1);
+});
+
+/* Subscribes, lets `change` resize the surface, and returns what tracking did. */
+function resizeWhileTracked(change) {
+  return run(`
+    const anchor = el("button", "position:absolute; left:200px; top:300px; width:100px; height:30px; margin:0");
+    const panel = el("div", "position:fixed; inset:auto; margin:0; width:100px; height:100px");
+    const update = () => reposition(anchor, panel, { placement: "top" });
+    const updates = [];
+    update();
+    const stop = autoUpdate(anchor, panel, (detail) => {
+      updates.push(detail.type);
+      update();
+    });
+    ${change}
+    await frame();
+    await sleep(60);
+    stop();
+    return { updates, gap: anchor.getBoundingClientRect().top - panel.getBoundingClientRect().bottom };
+  `);
+}
+
+test("autoUpdate catches a resize right after the subscription", async () => {
+  const result = await resizeWhileTracked('panel.style.height = "160px";');
+  expect(result.updates).toEqual(["element-resize"]);
+  expect(result.gap).toBeCloseTo(0, 1);
+});
+
+test("autoUpdate catches a padding change that leaves the content box alone", async () => {
+  const result = await resizeWhileTracked(
+    'await frame(); await sleep(60); panel.style.padding = "20px";',
+  );
+  expect(result.updates).toEqual(["element-resize"]);
+  expect(result.gap).toBeCloseTo(0, 1);
+});
+
+test("an exact fit under a scaled ancestor does not flip", async () => {
+  const placements = await run(`
+    const seen = new Set();
+    for (const scale of [0.7, 0.8, 0.9, 0.95, 1.1, 1.25]) {
+      for (let height = 20; height < 50; height += 1) {
+        document.body.replaceChildren();
+        const wrapper = el("div", "position:absolute; left:0; top:0; width:900px; height:0; transform-origin:0 0; transform:scale(" + scale + ")");
+        // Leaves the 100px panel, its 6.4px distance and the 4px padding exactly enough room.
+        const top = (innerHeight - 110.4) / scale - height;
+        const anchor = el("div", "position:absolute; left:200px; width:100px; height:" + height + "px; top:" + top + "px", wrapper);
+        const panel = el("div", "position:fixed; width:100px; height:100px");
+        const overflow = anchor.getBoundingClientRect().bottom + 110.4 - innerHeight;
+        reposition(anchor, panel, { placement: "bottom", distance: 6.4 });
+        // Layout snaps to fractions of a pixel: keep the cases that really fit.
+        if (overflow < 1e-4) seen.add(panel.dataset.placement);
+      }
+    }
+    return [...seen];
+  `);
+
+  expect(placements).toEqual(["bottom"]);
+});
+
+test("a root transform does not hide the reserved scrollbar gutter", async () => {
+  const result = await run(`
+    const root = document.documentElement;
+    const panel = el("div", "position:fixed; width:100px; height:100px");
+    const clampedLeft = () => {
+      repositionAt(innerWidth - 30, 100, panel, { placement: "bottom" });
+      return Number.parseFloat(panel.style.left);
+    };
+    root.style.scrollbarGutter = "stable";
+    const gutter = innerWidth - root.getBoundingClientRect().width;
+    const plain = clampedLeft();
+    root.style.transform = "scale(.98)";
+    return { gutter, plain, scaled: clampedLeft(), width: innerWidth };
+  `);
+
+  expect(result.plain).toBeCloseTo(result.width - result.gutter - 104, 1);
+  expect(result.scaled).toBeCloseTo(result.plain, 1);
+});

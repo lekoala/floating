@@ -44,6 +44,9 @@ For native popovers, reset the default positioning styles:
 
 See [the Popover demo](demo/popover.html) for opening and cleanup.
 
+Coming from `@floating-ui/dom`? See
+[Migrating from Floating UI](docs/migrating-from-floating-ui.md).
+
 ## API
 
 ### `reposition(reference, floating, options?)`
@@ -202,7 +205,8 @@ element sizes. Pass `null` as the reference for point positioning.
 - At most one callback per subscription per frame.
 - Returns an idempotent cleanup function; call it when the surface closes.
 - Viewport listeners are shared per document and removed after the last cleanup.
-- Each subscription owns its ResizeObserver and ignores its initial delivery.
+- Each subscription owns its ResizeObserver, which watches border boxes. Its initial
+  delivery is ignored unless a size changed since the subscription.
 
 The callback receives `{ type: "scroll" | "resize" | "element-resize" }`.
 Multiple causes use this priority: `element-resize` > `resize` > `scroll`.
@@ -215,6 +219,9 @@ Movement without scroll or resize is not tracked. Call `reposition()` after othe
 layout changes your code causes. ResizeObserver does not report non-replaced inline
 elements, so a reference such as a link whose lines rewrap inside a resized
 container, without a viewport resize, is not detected either.
+
+Scrolling a container inside a shadow root is not tracked, since its scroll events do
+not reach the document. Listen to that scroller and call `reposition()`.
 
 ## Visibility
 
@@ -248,8 +255,8 @@ bun run check
 ```
 
 JSDoc generates the TypeScript declarations. Unit tests run under Bun and Node.
-`bun run test:browser` runs Chrome checks through `Bun.WebView`; they skip when no
-browser is available.
+`bun run test:browser` runs the real-browser checks in Chromium, Firefox, and WebKit
+through Playwright. Install the browsers once with `bunx playwright install`.
 
 Serve the repository to open the demos in a real browser:
 

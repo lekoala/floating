@@ -88,9 +88,11 @@ function computeCoords(reference, floating, side, align, rtl, distance) {
   return coords;
 }
 
-/* Total overflow past both edges. */
+/* Total overflow past both edges. Scaled references add floating-point noise to
+ * boxes that fit exactly. */
 function overflowOn(position, size, start, end) {
-  return Math.max(start - position, 0) + Math.max(position + size - end, 0);
+  const overflow = Math.max(start - position, 0) + Math.max(position + size - end, 0);
+  return overflow < 1e-4 ? 0 : overflow;
 }
 
 /* Computed direction covers `dir` attributes, `dir="auto"`, and CSS `direction`.
@@ -120,11 +122,11 @@ function getViewportBoundary(doc) {
   const height = visualViewport?.height || docEl.clientHeight || win.innerHeight;
 
   /* Detect reserved root gutter space; require a declared gutter to exclude
-   * unrelated changes to the root box. */
+   * unrelated changes to the root box. The layout width ignores a root transform. */
   const reserved =
     doc.compatMode === "BackCompat"
       ? width - docEl.clientWidth
-      : docEl.clientWidth - docEl.getBoundingClientRect().width;
+      : docEl.clientWidth - docEl.offsetWidth;
 
   if (reserved > 0 && reserved <= STABLE_SCROLLBAR_MAX_WIDTH) {
     const gutter = win.getComputedStyle?.(docEl).scrollbarGutter;
@@ -191,13 +193,17 @@ function isVisible(element) {
   return element.getClientRects().length > 0;
 }
 
-/* Use layout dimensions to ignore transforms on the floating element. */
-function getFloatingSize(floating) {
-  const width = floating.offsetWidth;
-  const height = floating.offsetHeight;
+/* Use layout dimensions to ignore transforms on the element itself. */
+function getLayoutSize(element) {
+  const width = element.offsetWidth;
+  const height = element.offsetHeight;
   if (width && height) return { width, height };
-  const rect = floating.getBoundingClientRect();
+  const rect = element.getBoundingClientRect();
   return { width: width || rect.width, height: height || rect.height };
+}
+
+function sameSize(a, b) {
+  return a.width === b.width && a.height === b.height;
 }
 
 /* Share viewport listeners per document; observe sizes per subscription. */
@@ -271,22 +277,26 @@ function createTracker(doc) {
   function observeSizes(subscription) {
     if (!ResizeObserverCtor) return null;
 
-    const primed = new Set();
+    /* The initial delivery for each element is not a resize, unless its size
+     * changed since the subscription. */
+    const initialSizes = new Map();
     const observer = new ResizeObserverCtor((entries) => {
-      /* Ignore the initial delivery for each observed element. */
       let changed = false;
-      for (const entry of entries) {
-        if (primed.has(entry.target)) changed = true;
-        else primed.add(entry.target);
+      for (const { target } of entries) {
+        const initial = initialSizes.get(target);
+        initialSizes.delete(target);
+        if (!initial || !sameSize(initial, getLayoutSize(target))) changed = true;
       }
       if (!changed) return;
       queue(subscription, "element-resize");
       scheduleFlush();
     });
 
-    const { reference, floating } = subscription;
-    if (reference) observer.observe(reference);
-    if (floating !== reference) observer.observe(floating);
+    for (const element of new Set([subscription.reference, subscription.floating])) {
+      if (!element) continue;
+      initialSizes.set(element, getLayoutSize(element));
+      observer.observe(element, { box: "border-box" });
+    }
     return observer;
   }
 
@@ -399,7 +409,7 @@ function positionOnce(reference, floating, options) {
   const boundary = getBoundary(reference, options);
   if (!boundary || isOutsideBoundary(rects, boundary)) return null;
 
-  const floatingRect = getFloatingSize(floating);
+  const floatingRect = getLayoutSize(floating);
   /* Compare with padding; clamping may drop it to fit the boundary. */
   const limits = {
     x: { size: floatingRect.width, start: boundary.x, end: boundary.right },
@@ -535,8 +545,7 @@ export function reposition(reference, floating, options = {}) {
 
   /* If the new height limit resizes the box, correct once on the chosen side. */
   if (measured.roomChanged) {
-    const settled = getFloatingSize(floating);
-    if (settled.width !== measured.width || settled.height !== measured.height) {
+    if (!sameSize(getLayoutSize(floating), measured)) {
       positionOnce(reference, floating, {
         ...options,
         placement: measured.placement,

@@ -4,6 +4,9 @@ This package is intentionally a geometry/update-tracking primitive. Existing
 components should keep their own surface lifecycle and replace only their local
 positioning engine.
 
+To replace `@floating-ui/dom`, see
+[docs/migrating-from-floating-ui.md](docs/migrating-from-floating-ui.md).
+
 ## Upgrading from 0.2 to 0.3
 
 0.3 contains breaking changes. A `^0.2.0` range does not pick it up; widen it to

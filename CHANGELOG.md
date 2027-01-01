@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- Fix: `autoUpdate()` no longer drops a size change that happens between the
+  subscription and the initial `ResizeObserver` delivery. Without a change, that
+  delivery still triggers no callback.
+- Fix: `autoUpdate()` observes border boxes, so a padding or border change that
+  leaves the content box alone is tracked.
+- Fix: a transform on `<html>` no longer hides a reserved `scrollbar-gutter`.
+- Fix: floating-point noise, as produced by a reference under `transform: scale()`,
+  no longer flips a surface that fits exactly.
+- Add `docs/migrating-from-floating-ui.md`.
+- Document that scrolling inside a shadow root is not tracked.
+- Real-browser tests run in Chromium, Firefox, and WebKit through Playwright.
+
 ## 0.3.1
 
 - Fix: `repositionAt()` validates `placement` and `coordinateSpace` without a

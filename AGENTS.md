@@ -72,11 +72,13 @@ Any geometry change must cover the relevant edge cases:
 - a size driven by `--available-height`, settled by a single call;
 - reference resize and floating resize;
 - cleanup, listener sharing, and listener detachment;
-- the initial `ResizeObserver` delivery, which is not a resize.
+- the initial `ResizeObserver` delivery, which is not a resize unless the size changed
+  since the subscription.
 
-Geometry that depends on a real engine belongs in `test/browser.test.js`, which drives
-headless Chrome through `Bun.WebView` and skips itself when no browser is available:
+Geometry that depends on a real engine belongs in `test/browser/floating.spec.js`, which
+Playwright runs in Chromium, Firefox, and WebKit (`bunx playwright install` once):
 the top layer and popover UA styles, `--available-height` constraining a real box,
-layout size versus a painted transform, computed `direction`, and tracking a real scroll.
+layout size versus a painted transform, computed `direction`, size observation, the
+scrollbar gutter, and tracking a real scroll.
 
 Run `npm run check` before publishing.

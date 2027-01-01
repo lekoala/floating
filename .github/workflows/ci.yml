@@ -16,6 +16,7 @@ jobs:
         with:
           bun-version-file: package.json
       - run: bun install --frozen-lockfile
+      - run: bunx playwright install --with-deps chromium firefox webkit
       - run: bun run check
 
   # The package is published for Node consumers, so the suite has to pass on the

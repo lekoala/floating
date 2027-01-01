@@ -3,3 +3,5 @@ types/
 *.tgz
 .DS_Store
 .tmp
+test-results/
+playwright-report/
