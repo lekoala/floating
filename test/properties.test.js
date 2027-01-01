@@ -177,7 +177,7 @@ function assertPosition(floating, expected) {
   for (const key of ["x", "y", "availableHeight", "arrowX", "arrowY"]) {
     /* Arrows are percentages: noise weighs more on a tiny box. */
     assert.ok(
-      Math.abs(actual[key] - expected[key]) < (key.startsWith("arrow") ? 0.01 : 0.001),
+      Math.abs(actual[key] - expected[key]) < (key.startsWith("arrow") ? 0.05 : 0.001),
       `${key}: ${actual[key]} instead of ${expected[key]}`,
     );
   }
@@ -204,7 +204,7 @@ const offCenter = fc.record({
 /* A centered reference leaves equal room on opposite sides. */
 const anyReference = fc.oneof(offCenter, offCenter.map(center));
 /* What a transform adds to a rect, which must not change any decision. */
-const anyNoise = fc.oneof(fc.constant(0), fc.double({ min: -1e-5, max: 1e-5, noNaN: true }));
+const anyNoise = fc.oneof(fc.constant(0), fc.double({ min: -1e-4, max: 1e-4, noNaN: true }));
 const withNoise = (rect, noise) => ({
   x: rect.x + noise,
   y: rect.y + noise,

@@ -521,29 +521,36 @@ test("autoUpdate follows a reference inside a nested scroll container", async ()
   expect(result.gap).toBeCloseTo(0, 1);
 });
 
-test("equal overflow on both sides of a scaled reference keeps the preferred one", async () => {
+test("equal overflow around a scaled reference keeps the preferred placement", async () => {
+  // Rects are single-precision: the noise grows with the coordinates.
+  await page.setViewportSize({ width: 3840, height: 2160 });
   const result = await run(`
     const wrong = [];
     let ties = 0;
-    for (let scale = 0.7; scale < 1.3; scale += 0.001) {
-      for (const placement of ["top", "bottom"]) {
-        document.body.replaceChildren();
-        const wrapper = el("div", "position:absolute; left:0; top:0; width:600px; height:0; transform-origin:0 0; transform:scale(" + scale + ")");
-        const top = innerHeight / 2 / scale - 15;
-        const anchor = el("div", "position:absolute; left:200px; width:100px; height:30px; top:" + top + "px", wrapper);
-        // Too tall for either side.
-        const panel = el("div", "position:fixed; width:100px; height:500px");
-        const rect = anchor.getBoundingClientRect();
-        // Layout snaps to fractions of a pixel: keep the references really centered.
-        if (Math.abs(rect.top - (innerHeight - rect.bottom)) > 9e-5) continue;
-        ties += 1;
-        reposition(anchor, panel, { placement });
-        if (panel.dataset.placement !== placement) wrong.push([scale, placement]);
-      }
+    // Scaled around the center of the viewport, which is the center of the anchor.
+    const wrapper = el("div", "position:fixed; inset:0");
+    const anchor = el("div", "position:absolute; left:1870px; top:1065px; width:100px; height:30px", wrapper);
+    // Too tall for either side, then too wide for either alignment.
+    const tall = el("div", "position:fixed; width:100px; height:1500px");
+    const wide = el("div", "position:fixed; width:3000px; height:100px");
+    const check = (panel, placement) => {
+      ties += 1;
+      reposition(anchor, panel, { placement });
+      if (panel.dataset.placement !== placement) wrong.push([wrapper.style.transform, placement]);
+    };
+    for (let step = 700; step <= 1300; step += 1) {
+      wrapper.style.transform = "scale(" + step / 1000 + ")";
+      check(wide, "bottom-start");
+      check(wide, "bottom-end");
+      const rect = anchor.getBoundingClientRect();
+      // Firefox moves some of them by a real 1/60px, its layout unit.
+      if (Math.abs(rect.top - (innerHeight - rect.bottom)) > 0.01) continue;
+      check(tall, "top");
+      check(tall, "bottom");
     }
     return { ties, wrong };
   `);
 
-  expect(result.ties).toBeGreaterThan(0);
+  expect(result.ties).toBeGreaterThan(601 * 2);
   expect(result.wrong).toEqual([]);
 });

@@ -88,9 +88,9 @@ function computeCoords(reference, floating, side, align, rtl, distance) {
   return coords;
 }
 
-/* Scaled references add floating-point noise: a smaller overflow, or a smaller
- * difference between two overflows, counts as none. */
-const OVERFLOW_EPSILON = 1e-4;
+/* Scaled references add floating-point noise, up to 0.0005px on an 8K screen: a
+ * smaller overflow, or a smaller difference between two, counts as none. */
+const OVERFLOW_EPSILON = 1e-3;
 
 /* Total overflow past both edges. */
 function overflowOn(position, size, start, end) {
