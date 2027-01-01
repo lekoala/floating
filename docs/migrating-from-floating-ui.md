@@ -356,29 +356,11 @@ Choose the coordinate space that matches the actual CSS containing block:
 
 Keep `"viewport"` as the general-purpose default. A fixed element inside an ancestor with a transform, filter or another fixed containing block does not necessarily satisfy that contract. Move the surface to a suitable overlay root or the native top layer.
 
-Document coordinates can be preferable for an absolute top-layer popover anchored to content that moves with the page:
-
-```css
-.tooltip[popover] {
-  position: absolute;
-  inset: auto;
-  margin: 0;
-}
-```
-
-```js
-reposition(anchor, tooltip, {
-  placement: "top",
-  coordinateSpace: "document",
-  distance: 6,
-});
-```
-
-Page scrolling then carries the surface with the page, reducing visible lag on touch devices. Subscribe to `autoUpdate()` anyway to re-evaluate flip, shift and available height as the viewport changes.
+Document coordinates suit an absolute top-layer popover anchored to content that moves with the page: page scrolling then carries the surface, reducing visible lag on touch devices. Subscribe to `autoUpdate()` anyway to re-evaluate flip, shift and available height.
 
 Do not use document coordinates as a general substitute for Floating UI's absolute strategy. For example, an ordinary absolutely positioned child of a relatively positioned container needs local containing-block coordinates, which this engine does not compute. A fixed or stuck sticky reference may also be better served by viewport coordinates.
 
-See [Coordinate space](coordinate-space.md) and [Mobile scroll wobble](mobile-scroll-wobble.md) for the rationale and integration trade-offs.
+[Coordinate space](coordinate-space.md) is the reference for both strategies and their conditions; [Mobile scroll wobble](mobile-scroll-wobble.md) covers the touch scrolling case.
 
 ## Boundaries and hidden references
 

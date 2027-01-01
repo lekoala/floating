@@ -242,6 +242,34 @@ test("reposition ignores floating-point noise but not a fractional overflow", as
   assert.equal(float.dataset.placement, "top-start");
 });
 
+test("floating-point noise does not break a tie between two overflows", async () => {
+  const { reposition } = await api();
+  setViewport(1000, 700);
+  document.body.innerHTML = '<button id="ref"></button><div id="float"></div>';
+  const ref = document.getElementById("ref");
+  const float = document.getElementById("float");
+
+  // Too tall for either side of a reference centered vertically.
+  mockRect(float, { x: 0, y: 0, width: 120, height: 500 });
+  mockRect(ref, { x: 100, y: 335.00003, width: 60, height: 30 });
+  reposition(ref, float, { placement: "bottom" });
+  assert.equal(float.dataset.placement, "bottom");
+
+  mockRect(ref, { x: 100, y: 335.125, width: 60, height: 30 });
+  reposition(ref, float, { placement: "bottom" });
+  assert.equal(float.dataset.placement, "top");
+
+  // Too wide for either alignment of a reference centered horizontally.
+  mockRect(float, { x: 0, y: 0, width: 900, height: 50 });
+  mockRect(ref, { x: 470.00003, y: 100, width: 60, height: 30 });
+  reposition(ref, float, { placement: "bottom-start" });
+  assert.equal(float.dataset.placement, "bottom-start");
+
+  mockRect(ref, { x: 470.125, y: 100, width: 60, height: 30 });
+  reposition(ref, float, { placement: "bottom-start" });
+  assert.equal(float.dataset.placement, "bottom-end");
+});
+
 test("reposition flips horizontally from right to left on overflow", async () => {
   const { reposition } = await api();
   setViewport();

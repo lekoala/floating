@@ -88,11 +88,14 @@ function computeCoords(reference, floating, side, align, rtl, distance) {
   return coords;
 }
 
-/* Total overflow past both edges. Scaled references add floating-point noise to
- * boxes that fit exactly. */
+/* Scaled references add floating-point noise: a smaller overflow, or a smaller
+ * difference between two overflows, counts as none. */
+const OVERFLOW_EPSILON = 1e-4;
+
+/* Total overflow past both edges. */
 function overflowOn(position, size, start, end) {
   const overflow = Math.max(start - position, 0) + Math.max(position + size - end, 0);
-  return overflow < 1e-4 ? 0 : overflow;
+  return overflow < OVERFLOW_EPSILON ? 0 : overflow;
 }
 
 /* Computed direction covers `dir` attributes, `dir="auto"`, and CSS `direction`.
@@ -277,6 +280,12 @@ function createTracker(doc) {
   function observeSizes(subscription) {
     if (!ResizeObserverCtor) return null;
 
+    const { reference, floating } = subscription;
+    /* The sizes positioning reads: the exact rect of the reference, which layout
+     * sizes would round, and the layout size of the floating element. */
+    const measure = (element) =>
+      element === reference ? element.getBoundingClientRect() : getLayoutSize(element);
+
     /* The initial delivery for each element is not a resize, unless its size
      * changed since the subscription. */
     const initialSizes = new Map();
@@ -285,16 +294,16 @@ function createTracker(doc) {
       for (const { target } of entries) {
         const initial = initialSizes.get(target);
         initialSizes.delete(target);
-        if (!initial || !sameSize(initial, getLayoutSize(target))) changed = true;
+        if (!initial || !sameSize(initial, measure(target))) changed = true;
       }
       if (!changed) return;
       queue(subscription, "element-resize");
       scheduleFlush();
     });
 
-    for (const element of new Set([subscription.reference, subscription.floating])) {
+    for (const element of new Set([reference, floating])) {
       if (!element) continue;
-      initialSizes.set(element, getLayoutSize(element));
+      initialSizes.set(element, measure(element));
       observer.observe(element, { box: "border-box" });
     }
     return observer;
@@ -446,7 +455,7 @@ function positionOnce(reference, floating, options) {
     const consider = (nextSide) => {
       const next = place(nextSide, align);
       const overflow = overflowFor(nextSide, next);
-      if (overflow.total < best.total) {
+      if (overflow.total < best.total - OVERFLOW_EPSILON) {
         side = nextSide;
         coords = next;
         best = overflow;
@@ -469,7 +478,7 @@ function positionOnce(reference, floating, options) {
       const nextAlign = align === "end" ? "start" : "end";
       const candidate = place(side, nextAlign);
 
-      if (overflowAt(candidate.x, "x") < overflow) {
+      if (overflowAt(candidate.x, "x") < overflow - OVERFLOW_EPSILON) {
         align = nextAlign;
         coords = candidate;
       }

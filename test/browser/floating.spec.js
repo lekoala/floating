@@ -392,6 +392,34 @@ test("autoUpdate catches a resize right after the subscription", async () => {
   expect(result.gap).toBeCloseTo(0, 1);
 });
 
+test("autoUpdate catches a fraction of a pixel added to the reference", async () => {
+  const result = await run(`
+    // The panel fits below exactly, until the reference grows.
+    const anchor = el("button", "position:absolute; box-sizing:border-box; left:200px; top:566px; width:100px; height:30px; margin:0");
+    const panel = el("div", "position:fixed; inset:auto; margin:0; width:100px; height:100px");
+    const updates = [];
+    reposition(anchor, panel);
+    const before = panel.dataset.placement;
+    const offsetHeight = anchor.offsetHeight;
+    const stop = autoUpdate(anchor, panel, (detail) => {
+      updates.push(detail.type);
+      reposition(anchor, panel);
+    });
+    anchor.style.height = "30.25px";
+    await frame();
+    await sleep(60);
+    stop();
+    return { before, updates, after: panel.dataset.placement, rounded: anchor.offsetHeight === offsetHeight };
+  `);
+  // `offsetHeight` cannot tell the two sizes apart.
+  expect(result).toEqual({
+    before: "bottom-start",
+    updates: ["element-resize"],
+    after: "top-start",
+    rounded: true,
+  });
+});
+
 test("autoUpdate catches a padding change that leaves the content box alone", async () => {
   const result = await resizeWhileTracked(
     'await frame(); await sleep(60); panel.style.padding = "20px";',
@@ -491,4 +519,31 @@ test("autoUpdate follows a reference inside a nested scroll container", async ()
 
   expect(result.updates).toContain("scroll");
   expect(result.gap).toBeCloseTo(0, 1);
+});
+
+test("equal overflow on both sides of a scaled reference keeps the preferred one", async () => {
+  const result = await run(`
+    const wrong = [];
+    let ties = 0;
+    for (let scale = 0.7; scale < 1.3; scale += 0.001) {
+      for (const placement of ["top", "bottom"]) {
+        document.body.replaceChildren();
+        const wrapper = el("div", "position:absolute; left:0; top:0; width:600px; height:0; transform-origin:0 0; transform:scale(" + scale + ")");
+        const top = innerHeight / 2 / scale - 15;
+        const anchor = el("div", "position:absolute; left:200px; width:100px; height:30px; top:" + top + "px", wrapper);
+        // Too tall for either side.
+        const panel = el("div", "position:fixed; width:100px; height:500px");
+        const rect = anchor.getBoundingClientRect();
+        // Layout snaps to fractions of a pixel: keep the references really centered.
+        if (Math.abs(rect.top - (innerHeight - rect.bottom)) > 9e-5) continue;
+        ties += 1;
+        reposition(anchor, panel, { placement });
+        if (panel.dataset.placement !== placement) wrong.push([scale, placement]);
+      }
+    }
+    return { ties, wrong };
+  `);
+
+  expect(result.ties).toBeGreaterThan(0);
+  expect(result.wrong).toEqual([]);
 });

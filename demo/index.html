@@ -544,6 +544,8 @@
         return;
       }
       listbox.hidden = false;
+      // Drop the limit left by the previous opening, or it would be measured under it.
+      listbox.style.removeProperty("--available-height");
       updateCombo();
       stopCombo = autoUpdate(combo, listbox, updateCombo);
     });

@@ -4,12 +4,14 @@
 
 - Fix: `autoUpdate()` no longer drops a size change that happens between the
   subscription and the initial `ResizeObserver` delivery. Without a change, that
-  delivery still triggers no callback.
+  delivery still triggers no callback. Fractions of a pixel count for the reference,
+  which is positioned against its exact rect.
 - Fix: `autoUpdate()` observes border boxes, so a padding or border change that
   leaves the content box alone is tracked.
 - Fix: a transform on `<html>` no longer hides a reserved `scrollbar-gutter`.
 - Fix: floating-point noise, as produced by a reference under `transform: scale()`,
-  no longer flips a surface that fits exactly.
+  no longer flips a surface that fits exactly, nor breaks a tie between two sides or
+  two alignments that overflow equally.
 - Add `docs/migrating-from-floating-ui.md`.
 - Document that scrolling inside a shadow root is not tracked.
 - Document that a reused surface sized by `--available-height` must clear it on each

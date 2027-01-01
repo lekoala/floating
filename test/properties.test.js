@@ -76,12 +76,15 @@ function createFloating(ownerDocument, { width, height, cap }) {
 const isVertical = (side) => side === "top" || side === "bottom";
 const end = (box, axis) => (axis === "x" ? box.x + box.width : box.y + box.height);
 
-function expectedPosition(reference, floating, boundary, options, rtl) {
+/* `lines` are the client rects of the reference: one per line of an inline one. */
+function expectedPosition(lines, floating, boundary, options, rtl) {
   const { distance, shiftPadding: padding, shift, flip } = options;
   const [preferred, preferredAlign] = options.placement.split("-");
   const length = { x: floating.width, y: floating.height };
+  const lineFor = (side) => (side === "bottom" ? lines[lines.length - 1] : lines[0]);
 
   const at = (side, align) => {
+    const reference = lineFor(side);
     const left = reference.x;
     const right = end(reference, "x");
     const top = reference.y;
@@ -142,6 +145,7 @@ function expectedPosition(reference, floating, boundary, options, rtl) {
   const cross = isVertical(side) ? "x" : "y";
   position = { ...position, [cross]: shifted(position[cross], cross) };
 
+  const reference = lineFor(side);
   const room = {
     top: reference.y - boundary.y - distance - padding,
     bottom: end(boundary, "y") - end(reference, "y") - distance - padding,
@@ -171,20 +175,41 @@ function assertPosition(floating, expected) {
   };
   assert.equal(actual.placement, expected.placement);
   for (const key of ["x", "y", "availableHeight", "arrowX", "arrowY"]) {
-    /* Arrows are rounded to three decimals. */
+    /* Arrows are percentages: noise weighs more on a tiny box. */
     assert.ok(
-      Math.abs(actual[key] - expected[key]) < 0.001,
+      Math.abs(actual[key] - expected[key]) < (key.startsWith("arrow") ? 0.01 : 0.001),
       `${key}: ${actual[key]} instead of ${expected[key]}`,
     );
   }
 }
 
 const integer = (min, max) => fc.integer({ min, max });
-const anyReference = fc.record({
-  x: integer(-60, 460),
-  y: integer(-60, 360),
-  width: integer(0, 200),
-  height: integer(0, 120),
+/* Layout snaps to 1/64px at the finest. These sums are exact, so ties are real. */
+const length = (min, max) =>
+  fc.oneof(
+    integer(min, max),
+    integer(min * 64, max * 64).map((value) => value / 64),
+  );
+const center = (rect) => ({
+  ...rect,
+  x: (VIEWPORT.width - rect.width) / 2,
+  y: (VIEWPORT.height - rect.height) / 2,
+});
+const offCenter = fc.record({
+  x: length(-60, 460),
+  y: length(-60, 360),
+  width: length(0, 200),
+  height: length(0, 120),
+});
+/* A centered reference leaves equal room on opposite sides. */
+const anyReference = fc.oneof(offCenter, offCenter.map(center));
+/* What a transform adds to a rect, which must not change any decision. */
+const anyNoise = fc.oneof(fc.constant(0), fc.double({ min: -1e-5, max: 1e-5, noNaN: true }));
+const withNoise = (rect, noise) => ({
+  x: rect.x + noise,
+  y: rect.y + noise,
+  width: rect.width + Math.abs(noise),
+  height: rect.height + Math.abs(noise),
 });
 const anySize = fc.record({ width: integer(1, 500), height: integer(1, 400) });
 const anyOptions = fc.record({
@@ -205,26 +230,31 @@ const touches = (rect, boundary) =>
 test("property: reposition follows the documented placement rules", async () => {
   await fc.assert(
     fc.property(
-      anyReference,
+      fc.array(anyReference, { minLength: 1, maxLength: 3 }),
+      anyNoise,
       anySize,
       anyOptions,
       fc.boolean(),
       fc.constantFrom(VIEWPORT, ZOOMED, SCOPE),
-      (rect, size, options, rtl, boundary) => {
+      (lines, noise, size, options, rtl, boundary) => {
+        const measured = lines.map((line) => withNoise(line, noise));
+        const visible = measured.some((line) => touches(line, boundary));
+        /* Noise may decide whether a reference still touches the very edge. */
+        if (visible !== lines.some((line) => touches(line, boundary))) return;
+
         const ownerDocument = createDocument("ltr", boundary === ZOOMED ? ZOOMED : undefined);
         const floating = createFloating(ownerDocument, size);
         const reference = {
           ownerDocument,
           dir: rtl ? "rtl" : "ltr",
-          getClientRects: () => [toRect(rect)],
+          getClientRects: () => measured.map(toRect),
         };
         const scope =
           boundary === SCOPE ? { getBoundingClientRect: () => toRect(SCOPE) } : undefined;
 
-        const visible = touches(rect, boundary);
         assert.equal(reposition(reference, floating, { ...options, scope }), visible);
         if (visible) {
-          assertPosition(floating, expectedPosition(rect, size, boundary, options, rtl));
+          assertPosition(floating, expectedPosition(lines, size, boundary, options, rtl));
         } else {
           assert.deepEqual(floating.dataset, {});
         }
@@ -248,7 +278,7 @@ test("property: repositionAt follows the same rules from a point", async () => {
         const visible = touches(point, VIEWPORT);
         assert.equal(repositionAt(x, y, floating, options), visible);
         if (visible) {
-          assertPosition(floating, expectedPosition(point, size, VIEWPORT, options, rtl));
+          assertPosition(floating, expectedPosition([point], size, VIEWPORT, options, rtl));
         }
       },
     ),
@@ -354,8 +384,8 @@ function createWorld() {
       for (const observer of [...observers]) {
         const entries = [];
         for (const [target, reported] of observer.targets) {
-          if (reported === target.offsetHeight) continue;
-          observer.targets.set(target, target.offsetHeight);
+          if (reported === target.height) continue;
+          observer.targets.set(target, target.height);
           entries.push({ target });
         }
         if (entries.length) observer.callback(entries);
@@ -368,6 +398,8 @@ const PRIORITY = { scroll: 0, resize: 1, "element-resize": 2 };
 const CALLBACK_FAILURE = new Error("callback failure");
 const ELEMENTS = 3;
 const anyElement = fc.nat(ELEMENTS - 1);
+/* Thirds: several heights share one rounded `offsetHeight`. */
+const anyHeight = integer(0, 9).map((value) => value / 3);
 const anyAction = fc.oneof(
   fc.record({
     type: fc.constant("subscribe"),
@@ -376,7 +408,7 @@ const anyAction = fc.oneof(
     behavior: fc.constantFrom("none", "none", "throw", "stop-self", "stop-others", "grow"),
   }),
   fc.record({ type: fc.constant("stop"), index: fc.nat(4) }),
-  fc.record({ type: fc.constant("size"), element: anyElement, height: integer(0, 3) }),
+  fc.record({ type: fc.constant("size"), element: anyElement, height: anyHeight }),
   fc.record({ type: fc.constant("detach"), element: anyElement }),
   fc.record({
     type: fc.constantFrom("scroll", "viewport-scroll", "resize", "viewport-resize"),
@@ -393,9 +425,12 @@ test("property: autoUpdate loses no change and invents none", async () => {
         ownerDocument: world.doc,
         isConnected: true,
         offsetWidth: 10,
-        offsetHeight: 1,
+        height: 1,
+        get offsetHeight() {
+          return Math.round(this.height);
+        },
         getBoundingClientRect() {
-          return { width: this.offsetWidth, height: this.offsetHeight };
+          return { width: this.offsetWidth, height: this.height };
         },
       }));
       const subscriptions = [];
@@ -403,8 +438,8 @@ test("property: autoUpdate loses no change and invents none", async () => {
       let grown = 100;
 
       const resize = (element, height) => {
-        if (element.offsetHeight === height) return;
-        element.offsetHeight = height;
+        if (element.height === height) return;
+        element.height = height;
         for (const sub of subscriptions) {
           if (sub.reference === element || sub.floating === element) sub.resizedAt = frame;
         }
@@ -422,7 +457,8 @@ test("property: autoUpdate loses no change and invents none", async () => {
           expected: -1,
           resizedAt: Number.NEGATIVE_INFINITY,
           calledAt: -1,
-          heights: () => [sub.reference?.offsetHeight, sub.floating.offsetHeight],
+          /* Positioning reads the exact reference and the layout size of the surface. */
+          heights: () => [sub.reference?.height, sub.floating.offsetHeight],
         };
         sub.seen = sub.heights();
         const cleanup = autoUpdate(sub.reference, sub.floating, ({ type }) => {
