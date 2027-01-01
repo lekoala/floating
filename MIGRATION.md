@@ -120,6 +120,26 @@ function update() {
 }
 ```
 
+## Reused surface sized by `--available-height`
+
+A surface whose CSS reads `--available-height` keeps the limit of its previous
+opening and is measured under it, so it can stay squeezed on one side while the
+other has room. Clear the property each time the surface opens or moves to another
+anchor, before the first positioning:
+
+```js
+function open() {
+  popup.hidden = false;
+  popup.style.removeProperty("--available-height");
+  update();
+  stopTracking = autoUpdate(anchor, popup, update);
+}
+```
+
+Keep it out of `update()`, which also runs on scroll: lifting the limit there would
+reset the scroll position inside the open surface. This applies to every version;
+see [Sizing and arrows](README.md#sizing-and-arrows).
+
 ## Coordinate space
 
 `coordinateSpace` defaults to `"viewport"`, which is the pre-0.2 behavior and
