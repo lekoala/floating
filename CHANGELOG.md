@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.2
 
 - Fix: `autoUpdate()` no longer drops a size change that happens between the
   subscription and the initial `ResizeObserver` delivery. Without a change, that
