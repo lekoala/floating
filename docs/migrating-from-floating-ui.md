@@ -234,6 +234,8 @@ const update = () => {
   });
 };
 
+// On each opening: drop the limit left by the previous one.
+list.style.removeProperty("--available-height");
 update();
 const stop = autoUpdate(input, list, update);
 ```

@@ -12,6 +12,10 @@
   no longer flips a surface that fits exactly.
 - Add `docs/migrating-from-floating-ui.md`.
 - Document that scrolling inside a shadow root is not tracked.
+- Document that a reused surface sized by `--available-height` must clear it on each
+  opening. It is otherwise measured under the previous limit and can stay squeezed on
+  one side while the other has room.
+- Add property-based tests for placement and tracking.
 - Real-browser tests run in Chromium, Firefox, and WebKit through Playwright.
 
 ## 0.3.1

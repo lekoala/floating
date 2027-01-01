@@ -317,6 +317,22 @@ test("reposition returns false for a hidden floating element", async () => {
   assert.equal(float.style.left, "");
 });
 
+test("reposition detects a hidden element without checkVisibility()", async () => {
+  const { reposition } = await api();
+  setViewport();
+  document.body.innerHTML = '<button id="ref"></button><div id="float"></div>';
+  const ref = document.getElementById("ref");
+  const float = document.getElementById("float");
+  mockRect(ref, { x: 100, y: 100, width: 60, height: 20 });
+  mockRect(float, { x: 0, y: 0, width: 120, height: 80 });
+  // Chromium 105 and Safari 17.4 added it, above the supported floor.
+  float.checkVisibility = undefined;
+
+  assert.equal(reposition(ref, float), true);
+  float.getClientRects = () => [];
+  assert.equal(reposition(ref, float), false);
+});
+
 test("reposition returns false when reference has no client rects", async () => {
   const { reposition } = await api();
   setViewport();
@@ -864,6 +880,46 @@ test("reposition ignores a narrowed html box without a declared gutter", async (
 
   reposition(ref, float, { placement: "bottom", distance: 8 });
   assert.equal(float.style.left, "900px");
+});
+
+test("reposition only subtracts a gutter the size of a scrollbar", async () => {
+  const { reposition } = await api();
+  document.body.innerHTML = '<button id="ref"></button><div id="float"></div>';
+  const ref = document.getElementById("ref");
+  const float = document.getElementById("float");
+  mockRect(ref, { x: 950, y: 100, width: 60, height: 24 });
+  mockRect(float, { x: 0, y: 0, width: 120, height: 80 });
+  setViewport();
+
+  // A declared gutter, but a root box narrowed by something else, such as a width.
+  for (const [reserved, left] of [
+    [25, "875px"],
+    [26, "900px"],
+  ]) {
+    reserveScrollbarGutter(1024 - reserved, "stable");
+    reposition(ref, float, { placement: "bottom" });
+    assert.equal(float.style.left, left);
+  }
+});
+
+test("reposition measures the gutter from clientWidth in quirks mode", async () => {
+  const { reposition } = await api();
+  document.body.innerHTML = '<button id="ref"></button><div id="float"></div>';
+  const ref = document.getElementById("ref");
+  const float = document.getElementById("float");
+  mockRect(ref, { x: 950, y: 100, width: 60, height: 24 });
+  mockRect(float, { x: 0, y: 0, width: 120, height: 80 });
+  setViewport(1009);
+  reserveScrollbarGutter(1009, "stable");
+  window.visualViewport = { offsetLeft: 0, offsetTop: 0, width: 1024, height: 768 };
+  Object.defineProperty(document, "compatMode", { configurable: true, value: "BackCompat" });
+
+  try {
+    reposition(ref, float, { placement: "bottom" });
+    assert.equal(float.style.left, "885px");
+  } finally {
+    delete document.compatMode;
+  }
 });
 
 test("reposition falls back to top when a side placement cannot fit inline", async () => {

@@ -38,9 +38,9 @@
     "node": ">=20"
   },
   "scripts": {
-    "test": "bun test test/floating.test.js",
+    "test": "bun test test/floating.test.js test/properties.test.js",
     "serve": "bun scripts/serve.js",
-    "test:node": "node --test test/floating.test.js",
+    "test:node": "node --test test/floating.test.js test/properties.test.js",
     "types": "tsc -p tsconfig.types.json",
     "typecheck": "tsc -p tsconfig.check.json",
     "lint": "biome check src test",
@@ -52,6 +52,7 @@
   "devDependencies": {
     "@biomejs/biome": "^2.5.15",
     "@playwright/test": "1.66.1",
+    "fast-check": "^5.0.1",
     "happy-dom": "^21",
     "typescript": "^7.0.0"
   },

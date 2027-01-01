@@ -166,6 +166,18 @@ A simple height cap is often enough. To limit a menu to the available space:
 If a changed height variable resizes the surface, `reposition()` corrects once,
 keeping the chosen side for that call. Arbitrary CSS sizing feedback is not resolved.
 
+The surface is measured under the limit left by the previous call. Clear it on each
+opening, before positioning. Otherwise a reused surface can keep a cramped side while
+the opposite one has room:
+
+```js
+menu.style.removeProperty("--available-height");
+reposition(anchor, menu);
+```
+
+The engine does not clear it itself: lifting the limit to measure would reset the
+scroll position inside an open surface.
+
 For an arrow on a bottom placement:
 
 ```css

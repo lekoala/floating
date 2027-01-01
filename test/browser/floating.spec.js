@@ -441,3 +441,54 @@ test("a root transform does not hide the reserved scrollbar gutter", async () =>
   expect(result.plain).toBeCloseTo(result.width - result.gutter - 104, 1);
   expect(result.scaled).toBeCloseTo(result.plain, 1);
 });
+
+test("a reused surface needs its previous height limit cleared", async () => {
+  const result = await run(`
+    const button = "position:fixed; width:80px; margin:0; ";
+    // 56px of room below this one, 76px below the other, which has plenty above.
+    const cramped = el("button", button + "left:20px; top:60px; height:580px");
+    const low = el("button", button + "left:300px; top:590px; height:30px");
+    const panel = el(
+      "div",
+      "position:fixed; width:200px; overflow-y:auto; max-block-size:min(80vh, var(--available-height, 80vh))",
+    );
+    el("div", "height:300px", panel);
+    const open = (anchor) => {
+      reposition(anchor, panel, { placement: "bottom-start" });
+      return { placement: panel.dataset.placement, height: panel.offsetHeight };
+    };
+
+    open(cramped);
+    const reused = open(low);
+    panel.style.removeProperty("--available-height");
+    return { reused, cleared: open(low) };
+  `);
+
+  // Documents why the README clears it: the stale limit makes the cramped side fit.
+  expect(result.reused).toEqual({ placement: "bottom-start", height: 76 });
+  expect(result.cleared).toEqual({ placement: "top-start", height: 300 });
+});
+
+test("autoUpdate follows a reference inside a nested scroll container", async () => {
+  const result = await run(`
+    const scroller = el("div", "position:absolute; left:100px; top:100px; width:300px; height:200px; overflow:auto");
+    const content = el("div", "height:800px; padding-top:120px", scroller);
+    const anchor = el("button", "display:block; width:100px; height:30px; margin:0", content);
+    const panel = el("div", "position:fixed; width:100px; height:60px");
+    const updates = [];
+    reposition(anchor, panel, { placement: "bottom" });
+    const stop = autoUpdate(anchor, panel, ({ type }) => {
+      updates.push(type);
+      reposition(anchor, panel, { placement: "bottom" });
+    });
+    // Element scroll events do not bubble: only a capture listener sees them.
+    scroller.scrollTop = 60;
+    await frame();
+    await sleep(60);
+    stop();
+    return { updates, gap: panel.getBoundingClientRect().top - anchor.getBoundingClientRect().bottom };
+  `);
+
+  expect(result.updates).toContain("scroll");
+  expect(result.gap).toBeCloseTo(0, 1);
+});

@@ -75,6 +75,10 @@ Any geometry change must cover the relevant edge cases:
 - the initial `ResizeObserver` delivery, which is not a resize unless the size changed
   since the subscription.
 
+`test/properties.test.js` checks placement and tracking against a model written from the
+README. Keep that model independent from the implementation, and `await` every
+`fc.assert`. Use `FC_RUNS=100000` after touching either part.
+
 Geometry that depends on a real engine belongs in `test/browser/floating.spec.js`, which
 Playwright runs in Chromium, Firefox, and WebKit (`bunx playwright install` once):
 the top layer and popover UA styles, `--available-height` constraining a real box,
