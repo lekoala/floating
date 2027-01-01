@@ -77,7 +77,8 @@ Any geometry change must cover the relevant edge cases:
 
 `test/properties.test.js` checks placement and tracking against a model written from the
 README. Keep that model independent from the implementation, and `await` every
-`fc.assert`. Use `FC_RUNS=100000` after touching either part.
+`fc.assert`. Use `FC_RUNS=100000` after touching either part. It runs under Bun only:
+fast-check 5 does not load on Node 20, which the package supports.
 
 Geometry that depends on a real engine belongs in `test/browser/floating.spec.js`, which
 Playwright runs in Chromium, Firefox, and WebKit (`bunx playwright install` once):

@@ -40,7 +40,7 @@
   "scripts": {
     "test": "bun test test/floating.test.js test/properties.test.js",
     "serve": "bun scripts/serve.js",
-    "test:node": "node --test test/floating.test.js test/properties.test.js",
+    "test:node": "node --test test/floating.test.js",
     "types": "tsc -p tsconfig.types.json",
     "typecheck": "tsc -p tsconfig.check.json",
     "lint": "biome check src test",
